@@ -22,16 +22,25 @@ max_per_company: 2
 #   lexical  = fast keyword cosine, no heavy dependency
 scoring: "auto"
 
-# Of the jobs that survive hard filters, the top N (by lexical/semantic score)
-# get sent to the Claude judge for precise scoring. Keeps token cost tiny.
-llm_shortlist: 15
+# Of the jobs that survive hard filters, the top N (by lexical/semantic score;
+# jobs first seen since the last run go first) get sent to the Claude judge for
+# precise scoring. Set it at or above a run's typical arrivals (~33 after the
+# filters, 2026-11) so every new job is judged: at 15, ~45% of Greenhouse and
+# Arbeitnow arrivals expired unjudged, because Adzuna's short keyword-dense
+# snippets out-rank full descriptions on embedding similarity. Judge calls are
+# cheap next to tailoring: one proposal's tailoring writes about as much as 15
+# judge calls, on a pricier model.
+llm_shortlist: 35
 
 # A proposed job must score at least this (0-100) to make the digest.
 # ONLY applies when ANTHROPIC_API_KEY is set, where it gates the Claude judge's
 # score. With no key there is NO threshold at all: recall scores (lexical or
 # semantic) are relative rather than absolute, so a fixed cutoff would be
 # meaningless — the pipeline just ranks the pool and takes the top daily_target.
-min_score: 55
+# 66 is the first score above the judge's "50-65 is marginal" band. Measured
+# 2026-11-22 on 174 reviewed proposals: those scored 55-62 were applied to 3
+# times in 72 (4%), those at 66+ 27 times in 102 (26%).
+min_score: 66
 
 # ---- Role targeting -----------------------------------------------------------
 # A job's TITLE must contain at least one of these (case-insensitive substring).

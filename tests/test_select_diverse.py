@@ -51,6 +51,17 @@ def main() -> int:
     sel4 = _select_diverse(rows((1, "A"), (2, "B")), target=4, max_per_company=1)
     check(len(sel4) == 2, "returns all when fewer than target")
 
+    print("== same company + title counts once (two ads, one req) ==")
+    reqs = [{"id": 1, "company": "Maximus", "title": "Lead Software Engineer"},
+            {"id": 2, "company": "Maximus, Inc.", "title": "Lead Software Engineer"},
+            {"id": 3, "company": "Maximus", "title": "Senior Full Stack Engineer"},
+            {"id": 4, "company": "Delinea", "title": "Lead Software Engineer"}]
+    sel5 = _select_diverse(reqs, target=4, max_per_company=2)
+    check([r["id"] for r in sel5] == [1, 3, 4],
+          f"repeat ad skipped in pass 1 and pass 2: {[r['id'] for r in sel5]}")
+    sel6 = _select_diverse(reqs[:2], target=4, max_per_company=1)
+    check([r["id"] for r in sel6] == [1], "pass 2 doesn't add the repeat back")
+
     print("\nALL SELECT-DIVERSE CHECKS PASSED")
     return 0
 

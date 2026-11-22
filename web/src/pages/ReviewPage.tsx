@@ -1,6 +1,12 @@
 import { Download } from 'lucide-react'
 import { api } from '../api/client'
-import { useFunnel, useNotStaffing, useReviewAction, useReviewJobs } from '../api/hooks'
+import {
+  useFunnel,
+  useMarkStaffing,
+  useNotStaffing,
+  useReviewAction,
+  useReviewJobs,
+} from '../api/hooks'
 import type { ReviewAction, ReviewJob } from '../api/types'
 import { DoneList } from '../components/review/DoneList'
 import { ParkedList } from '../components/review/ParkedList'
@@ -20,6 +26,7 @@ export default function ReviewPage() {
   const funnel = useFunnel()
   const act = useReviewAction()
   const rescue = useNotStaffing()
+  const deny = useMarkStaffing()
   const toast = useToast()
 
   const pending = data?.pending ?? []
@@ -29,7 +36,11 @@ export default function ReviewPage() {
 
   const counts = Object.fromEntries((funnel.data ?? []).map((f) => [f.status, f.count]))
   const backlog = (counts.new ?? 0) + (counts.ranked ?? 0) + (counts.scored ?? 0)
-  const busyId = act.isPending ? (act.variables?.id ?? null) : null
+  const busyId = act.isPending
+    ? (act.variables?.id ?? null)
+    : deny.isPending
+      ? (deny.variables ?? null)
+      : null
 
   const onAction = (id: number, action: ReviewAction) => {
     act.mutate(
@@ -47,6 +58,20 @@ export default function ReviewPage() {
         toast(
           'success',
           `${res.company} allow-listed — ${res.restored} job${res.restored === 1 ? '' : 's'} back in the pool.`,
+        ),
+      onError: (e) => toast('error', e.message),
+    })
+  }
+
+  const onStaffing = (job: ReviewJob) => {
+    deny.mutate(job.id, {
+      onSuccess: (res) =>
+        toast(
+          'success',
+          `Skipped. ${res.company} is now treated as staffing` +
+            (res.parked > 0
+              ? ` — ${res.parked} more job${res.parked === 1 ? '' : 's'} parked.`
+              : '.'),
         ),
       onError: (e) => toast('error', e.message),
     })
@@ -92,6 +117,7 @@ export default function ReviewPage() {
               key={job.id}
               job={job}
               onAction={onAction}
+              onStaffing={onStaffing}
               busy={busyId === job.id}
             />
           ))}

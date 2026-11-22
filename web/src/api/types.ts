@@ -147,6 +147,12 @@ export interface NotStaffingResult {
   allow_list_changed: boolean
 }
 
+export interface StaffingResult {
+  company: string
+  parked: number
+  deny_list_changed: boolean
+}
+
 export interface RunStatus {
   state: 'idle' | 'running'
   started_at: string | null

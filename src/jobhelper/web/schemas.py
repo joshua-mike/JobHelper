@@ -138,6 +138,12 @@ class NotStaffingResult(BaseModel):
     allow_list_changed: bool   # False when the company was already allow-listed
 
 
+class StaffingResult(BaseModel):
+    company: str
+    parked: int                # the company's pool jobs parked right away
+    deny_list_changed: bool    # False when the company was already listed
+
+
 class RunStatus(BaseModel):
     state: str  # idle | running
     started_at: str | None

@@ -86,6 +86,19 @@ export function useNotStaffing() {
   })
 }
 
+/** A staffing-agency proposal the gate missed: skip it, deny-list the company
+ *  and park its pool jobs. Also refreshes criteria, since the list lives there. */
+export function useMarkStaffing() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.markStaffing(id),
+    onSuccess: () => {
+      for (const key of METRIC_KEYS) void qc.invalidateQueries({ queryKey: [key] })
+      void qc.invalidateQueries({ queryKey: ['config', 'criteria'] })
+    },
+  })
+}
+
 /** Refresh every metric query — called when a run completes. */
 export function useInvalidateMetrics() {
   const qc = useQueryClient()

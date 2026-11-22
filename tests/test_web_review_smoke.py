@@ -3,8 +3,8 @@
 Inserts synthetic jobs (source '_uitest') into the DB, exercises the full
 /api/review/* surface — lists + enrichment, every action incl. applications-log
 sync, resume download, assisted-apply launch (monkeypatched), the direct-hire
-gate's parked list + "Not staffing" rescue (config writes go to a temp copy of
-criteria.yaml) — then deletes them. Real jobs are never touched.
+gate's parked list + "Not staffing" rescue, the "Staffing" action (config
+writes go to a temp copy of criteria.yaml) — then deletes them. Real jobs are never touched.
 Run:  python tests/test_web_review_smoke.py
 """
 from __future__ import annotations
@@ -94,6 +94,10 @@ def main() -> int:
     jid4 = _insert(conn, title="Backend Engineer", company="_UITEST STAFFING CO, LLC",
                    status="staffing", status_reason="staffing: known staffing firm",
                    llm_score=70)
+    # "Staffing" on a proposal: its company also has a job in the pool.
+    jid5 = _insert(conn, title=".NET Developer", company="_uitest Agency")
+    jid6 = _insert(conn, title="C# Engineer", company="_UITEST AGENCY LLC",
+                   status="scored", llm_score=72)
     conn.commit()
     conn.close()
 
@@ -231,6 +235,33 @@ def main() -> int:
                   "second rescue of the same company is a no-op on config")
             r = client.post("/api/review/jobs/987654321/not-staffing")
             check(r.status_code == 404, "not-staffing on missing job -> 404")
+
+            print("== staffing: deny-list from the review page ==")
+            r = client.post(f"/api/review/jobs/{jid5}/staffing")
+            check(r.status_code == 200, f"POST staffing -> 200 (got {r.status_code})")
+            res = r.json()
+            check(res == {"company": "_uitest Agency", "parked": 1,
+                          "deny_list_changed": True},
+                  f"deny-lists the company, parks its pool job: {res}")
+            check(_db_row(jid5)["status"] == "skipped", "the proposal is skipped")
+            check(_db_row(jid6)["status"] == "staffing", "pool job (name variant) parked")
+            deny = settings_store.load_data("criteria").get("staffing_companies") or []
+            check("_uitest Agency" in deny, "company added to staffing_companies")
+            r = client.post(f"/api/review/jobs/{jid6}/not-staffing")
+            check(r.status_code == 200 and r.json()["restored"] == 1,
+                  "Not staffing undoes it")
+            crit = settings_store.load_data("criteria")
+            check("_uitest Agency" not in (crit.get("staffing_companies") or [])
+                  and "_UITEST AGENCY LLC" in (crit.get("direct_employers_allow") or []),
+                  "Not staffing moves the company from the deny list to the allow list")
+            r = client.post(f"/api/review/jobs/{jid3}/staffing")
+            crit = settings_store.load_data("criteria")
+            check(r.status_code == 200
+                  and "_uitest Staffing Co" not in (crit.get("direct_employers_allow") or [])
+                  and "_uitest Staffing Co" in (crit.get("staffing_companies") or []),
+                  "Staffing moves an allow-listed company to the deny list")
+            r = client.post("/api/review/jobs/987654321/staffing")
+            check(r.status_code == 404, "staffing on missing job -> 404")
         ok = True
     finally:
         webreview.launch_assist = real_launch

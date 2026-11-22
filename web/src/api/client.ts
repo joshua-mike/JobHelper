@@ -5,6 +5,7 @@ import type {
   RecentJob,
   ResumeImportResult,
   NotStaffingResult,
+  StaffingResult,
   ReviewAction,
   ReviewActionResult,
   ReviewLists,
@@ -90,6 +91,12 @@ export const api = {
     const res = await fetch(`/api/review/jobs/${id}/not-staffing`, { method: 'POST' })
     if (!res.ok) throw new Error(`Could not restore this job (HTTP ${res.status})`)
     return res.json() as Promise<NotStaffingResult>
+  },
+
+  markStaffing: async (id: number): Promise<StaffingResult> => {
+    const res = await fetch(`/api/review/jobs/${id}/staffing`, { method: 'POST' })
+    if (!res.ok) throw new Error(`Could not mark this job as staffing (HTTP ${res.status})`)
+    return res.json() as Promise<StaffingResult>
   },
 
   assistApply: async (id: number): Promise<void> => {

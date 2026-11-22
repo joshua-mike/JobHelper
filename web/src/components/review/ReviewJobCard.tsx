@@ -1,4 +1,4 @@
-import { Check, Copy, Download, ExternalLink, Globe, Star } from 'lucide-react'
+import { Ban, Check, Copy, Download, ExternalLink, Globe, Star } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../../api/client'
 import type { ReviewAction, ReviewJob } from '../../api/types'
@@ -73,10 +73,12 @@ function WorkdaySkills({ skills }: { skills: string[] }) {
 export function ReviewJobCard({
   job,
   onAction,
+  onStaffing,
   busy,
 }: {
   job: ReviewJob
   onAction: (id: number, action: ReviewAction) => void
+  onStaffing: (job: ReviewJob) => void
   busy: boolean
 }) {
   const toast = useToast()
@@ -238,6 +240,16 @@ export function ReviewJobCard({
         <Button variant="outline" disabled={busy} onClick={() => onAction(job.id, 'skip')}>
           Skip
         </Button>
+        {job.company && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => onStaffing(job)}
+            title={`Skip this job and treat ${job.company} as a staffing agency from now on. Undo with "Not staffing" in the parked list.`}
+          >
+            <Ban className="h-4 w-4" /> Staffing
+          </Button>
+        )}
       </div>
     </section>
   )

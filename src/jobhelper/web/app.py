@@ -148,6 +148,17 @@ def review_not_staffing(job_id: int):
     return res
 
 
+@app.post("/api/review/jobs/{job_id}/staffing",
+          response_model=schemas.StaffingResult)
+def review_staffing(job_id: int):
+    """A staffing-agency proposal the gate missed: skip it, deny-list the
+    company, park its pool jobs."""
+    res = webreview.mark_staffing(job_id)
+    if res is None:
+        raise HTTPException(HTTP_404_NOT_FOUND, f"No job with id {job_id}.")
+    return res
+
+
 @app.get("/api/review/jobs/{job_id}/resume")
 def review_resume(job_id: int) -> FileResponse:
     path = webreview.resume_path(job_id)

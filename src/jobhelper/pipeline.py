@@ -1,5 +1,5 @@
-"""The daily pipeline: source -> dedupe -> filter -> direct-hire gate -> score ->
-select -> tailor -> digest.
+"""The daily pipeline: source -> dedupe -> filter -> direct-hire gate -> repeat
+check -> score -> select -> tailor -> digest.
 
 Each stage is gated on the status state machine and safe to re-run. Per-job errors
 are isolated (the row is marked 'error' and the batch continues).
@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import db
 from .config import (has_anthropic, load_criteria, load_env, load_profile,
@@ -31,9 +31,61 @@ log = get_logger()
 FETCH_WORKERS = 8
 LLM_WORKERS = 4
 
+# A pool job with the same company and title as a job proposed this recently is
+# a repeat of something already reviewed. An older proposal no longer blocks:
+# by then the req has more likely been re-opened.
+REPEAT_WINDOW_DAYS = 30
+_TITLE_NOISE = re.compile(r"[^a-z0-9#+.]+")
+
 
 def _safe(text: str, n: int = 48) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", text or "").strip("_")[:n] or "job"
+
+
+def _repeat_key(row) -> tuple[str, str] | None:
+    """Company + title identity for spotting repeat proposals; None when either
+    is blank.
+
+    Looser than content_hash, which also hashes the description: the same req
+    reposted under a new aggregator ad id, re-worded, or listed as "DCS Corp"
+    on one ad and "DCS Corporation" on the next matches here. Accepts a
+    sqlite3.Row or a dict.
+    """
+    def get(key: str):
+        return row[key] if key in row.keys() else None
+
+    company = staffing.normalize_company(get("company"))
+    title = _TITLE_NOISE.sub(" ", (get("title") or "").lower()).strip()
+    return (company, title) if company and title else None
+
+
+def _park_repeats(conn) -> int:
+    """Park pool jobs that repeat a recent proposal; returns how many.
+
+    Of 174 proposals reviewed in Oct-Nov 2026, 21 repeated the company and
+    title of one already proposed, and 2 of those were applied to. A repeat is
+    parked as 'duplicate', which no stage selects, before the judge, so it costs
+    no judge call. A proposal whose tailoring failed ('error') never reached
+    the review page, so it doesn't count.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=REPEAT_WINDOW_DAYS)
+              ).strftime("%Y%m%dT%H%M%S")  # run ids sort as timestamps
+    shown: dict[tuple[str, str], int] = {}
+    for row in conn.execute(
+            "SELECT id, company, title FROM jobs WHERE proposed_in_run_id >= ? "
+            "AND status != 'error' ORDER BY id", (cutoff,)):
+        key = _repeat_key(row)
+        if key:
+            shown.setdefault(key, row["id"])
+    parked = 0
+    for row in db.jobs_by_status(conn, "ranked", "scored"):
+        canon = shown.get(_repeat_key(row))
+        if canon is not None:
+            db.update_job(conn, row["id"], status="duplicate",
+                          status_reason=f"repeat of proposed job #{canon}")
+            parked += 1
+    conn.commit()
+    return parked
 
 
 def _select_diverse(cands: list, target: int, max_per_company: int) -> list:
@@ -43,25 +95,37 @@ def _select_diverse(cands: list, target: int, max_per_company: int) -> list:
     cap to spread across employers; if that leaves us short of `target` (too few
     distinct companies), pass 2 fills the remainder with the next-best regardless
     of the cap, so we still surface a full day's worth.
+
+    Both passes pass over a candidate with the same company and title as one
+    already chosen (two ads for one req). It stays in the pool, and the next
+    run's _park_repeats parks it.
     """
     def company(r):
         return (r["company"] or "").strip().lower()
 
-    chosen, counts = [], {}
+    chosen, counts, keys = [], {}, set()
+
+    def take(r) -> None:
+        chosen.append(r)
+        key = _repeat_key(r)
+        if key:
+            keys.add(key)
+
     for r in cands:                                   # pass 1: respect the cap
         if len(chosen) >= target:
             break
         c = company(r)
-        if counts.get(c, 0) < max(1, max_per_company):
-            chosen.append(r)
+        if (counts.get(c, 0) < max(1, max_per_company)
+                and _repeat_key(r) not in keys):
+            take(r)
             counts[c] = counts.get(c, 0) + 1
     if len(chosen) < target:                          # pass 2: fill the gap
         picked = {r["id"] for r in chosen}
         for r in cands:
             if len(chosen) >= target:
                 break
-            if r["id"] not in picked:
-                chosen.append(r)
+            if r["id"] not in picked and _repeat_key(r) not in keys:
+                take(r)
     return chosen
 
 
@@ -208,6 +272,12 @@ def run(use_cache: bool = False) -> dict:
         log.info("expired=%d (pool jobs older than %s days)",
                  expired, criteria.get("max_age_days"))
 
+    # ---- 3.6 REPEATS: park re-posts of recent proposals before judging ----
+    repeats = _park_repeats(conn)
+    if repeats:
+        log.info("repeats=%d (same company+title proposed in the last %d days)",
+                 repeats, REPEAT_WINDOW_DAYS)
+
     # ---- 4. SCORE (embeddings/lexical recall, then optional LLM judge) ----
     scorer = Scorer(profile_comparison_text(profile),
                     prefer=criteria.get("scoring", "auto"))
@@ -225,7 +295,7 @@ def run(use_cache: bool = False) -> dict:
     llm_on = bool(judge and judge.available)
 
     if llm_on:
-        shortlist_n = int(criteria.get("llm_shortlist", 15))
+        shortlist_n = int(criteria.get("llm_shortlist", 35))
         pool = db.jobs_by_status(conn, "ranked", "scored")
         unjudged = [r for r in pool if r["llm_score"] is None]
         shortlist = _shortlist_fresh_first(
@@ -252,7 +322,7 @@ def run(use_cache: bool = False) -> dict:
 
     # ---- 5. SELECT today's proposals ----
     target = int(criteria.get("daily_target", 4))
-    min_score = int(criteria.get("min_score", 55))
+    min_score = int(criteria.get("min_score", 66))
     max_per_company = int(criteria.get("max_per_company", 1))
     pool = db.jobs_by_status(conn, "ranked", "scored")
     if llm_on:

@@ -271,6 +271,24 @@ def apply_gate(conn: sqlite3.Connection, criteria: dict[str, Any]) -> tuple[int,
     return parked, restored
 
 
+def park_company(conn: sqlite3.Connection, company: str) -> int:
+    """Park every pool job (ranked/scored) of `company` (normalized match).
+
+    The review page's "Staffing" action; pairs with adding the company to
+    staffing_companies, which keeps parking its new postings on later runs
+    (while direct_hire_only is on: switched off, every parked job returns).
+    Jobs already in front of the user are not touched. Caller commits.
+    """
+    key = normalize_company(company)
+    n = 0
+    for row in db.jobs_by_status(conn, "ranked", "scored"):
+        if normalize_company(row["company"]) == key:
+            db.update_job(conn, row["id"], status=PARKED,
+                          status_reason="staffing: listed in staffing_companies")
+            n += 1
+    return n
+
+
 def restore_company(conn: sqlite3.Connection, company: str) -> int:
     """Return every parked job of `company` (normalized match) to the pool.
 

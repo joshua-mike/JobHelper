@@ -19,8 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from jobhelper import db  # noqa: E402
 from jobhelper.rank.staffing import (  # noqa: E402
-    StaffingScreen, apply_gate, evidence, normalize_company, restore_company,
-    sticky_companies)
+    StaffingScreen, apply_gate, evidence, normalize_company, park_company,
+    restore_company, sticky_companies)
 
 
 def check(cond, msg):
@@ -268,6 +268,32 @@ def test_restore_company_and_migration():
             conn.close()
 
 
+def test_park_company():
+    print("== park_company (review page 'Staffing') ==")
+    with tempfile.TemporaryDirectory() as td:
+        conn = sqlite3.connect(Path(td) / "t.db")
+        conn.row_factory = sqlite3.Row
+        try:
+            db.init_db(conn)
+            _insert(conn, "ranked", "ranked", company="Acestack LLC")
+            _insert(conn, "scored", "scored", company="ACESTACK", llm_score=72)
+            _insert(conn, "in_review", "tailored", company="Acestack")
+            _insert(conn, "other", "ranked", company="OneStream")
+            n = park_company(conn, "Acestack")
+            conn.commit()
+            check(n == 2, f"parks both pool jobs, either name variant (got {n})")
+            check(_status(conn, "scored") ==
+                  ("staffing", "staffing: listed in staffing_companies"),
+                  "parked with the deny-list reason")
+            check(_status(conn, "in_review")[0] == "tailored",
+                  "a job already in review is left alone")
+            check(_status(conn, "other")[0] == "ranked", "other companies untouched")
+            check(restore_company(conn, "Acestack") == 2,
+                  "restore_company undoes it")
+        finally:
+            conn.close()
+
+
 if __name__ == "__main__":
     test_normalize()
     test_evidence()
@@ -275,4 +301,5 @@ if __name__ == "__main__":
     test_sticky()
     test_gate()
     test_restore_company_and_migration()
+    test_park_company()
     print("\nAll staffing tests passed.")
