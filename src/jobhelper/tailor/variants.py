@@ -55,3 +55,20 @@ def apply_group_order(content: dict, order: list[str] | None) -> None:
     rank = {label: i for i, label in enumerate(order)}
     content["skill_groups"] = sorted(
         groups, key=lambda g: (rank.get(g.get("label"), len(order)),))
+
+
+def resume_profile(profile: dict, variant: dict | None) -> dict:
+    """The profile the résumé and cover letter are written from.
+
+    Work entries flagged `prior_career: true` stay in for the judge, but reach a
+    résumé only when the job's variant sets `include_prior_career: true` — an
+    old non-software career is a differentiator for that role family and noise
+    everywhere else.
+    """
+    if variant and variant.get("include_prior_career"):
+        return profile
+    wh = profile.get("work_history") or []
+    kept = [j for j in wh if not (isinstance(j, dict) and j.get("prior_career"))]
+    if len(kept) == len(wh):
+        return profile
+    return {**profile, "work_history": kept}

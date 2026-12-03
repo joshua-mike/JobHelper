@@ -80,6 +80,7 @@ class WorkEntry(_Permissive):
     employment_type: str | None = None
     summary: str | None = None
     achievements: list[Achievement | str] | None = None
+    prior_career: bool | None = None  # pre-software career: not counted as experience
 
     @field_validator("start_date", "end_date")
     @classmethod
@@ -134,6 +135,7 @@ class VariantConfig(_Permissive):
     summary_angle: str | None = None
     skills_group_order: list[str] | None = None
     default: bool | None = None
+    include_prior_career: bool | None = None  # show prior_career entries on these résumés
 
 
 class ProfileConfig(_Permissive):

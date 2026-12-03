@@ -149,11 +149,36 @@ def test_report_blob():
     check("variant" not in r2, "no variant -> key absent (back-compat)")
 
 
+def test_prior_career():
+    print("== prior_career entries: experience, judge text, résumé gating ==")
+    from jobhelper.config import profile_comparison_text, years_of_experience
+    prof = {**PROFILE, "work_history": PROFILE["work_history"] + [
+        {"company": "Old Agency", "title": "Owner", "prior_career": True,
+         "start_date": "2004-05", "end_date": "2010-01",
+         "achievements": [{"text": "Ran an insurance agency."}]}]}
+    check(years_of_experience(prof) == years_of_experience(PROFILE),
+          "prior_career years don't count as experience")
+    text = profile_comparison_text(prof)
+    check("Prior career (before software): Owner @ Old Agency" in text
+          and "Ran an insurance agency." in text,
+          "judge/embedder text keeps the prior career, labeled")
+    r = VR.resume_profile(prof, None)
+    check([j["company"] for j in r["work_history"]] == ["Acme Cloud"],
+          "no variant -> prior career left off the résumé")
+    r = VR.resume_profile(prof, {"summary_angle": "x"})
+    check(len(r["work_history"]) == 1, "variant without the flag -> left off")
+    r = VR.resume_profile(prof, {"include_prior_career": True})
+    check(len(r["work_history"]) == 2, "include_prior_career -> kept")
+    check(VR.resume_profile(PROFILE, None) is PROFILE,
+          "profile without prior career passes through untouched")
+
+
 def main() -> int:
     test_selection()
     test_group_reorder_through_tailor()
     test_prompt_and_notes()
     test_report_blob()
+    test_prior_career()
     print("\nALL VARIANT CHECKS PASSED")
     return 0
 

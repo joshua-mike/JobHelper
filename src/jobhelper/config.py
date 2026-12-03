@@ -66,7 +66,12 @@ def profile_comparison_text(profile: dict[str, Any]) -> str:
         parts.append(hs.get("name", "") if isinstance(hs, dict) else str(hs))
     parts.extend(skills.get("soft_skills", []) or [])
     for job in profile.get("work_history", []) or []:
-        parts.append(job.get("title", ""))
+        if job.get("prior_career"):
+            # Label it so the judge reads domain background, not dev seniority.
+            parts.append(f"Prior career (before software): {job.get('title', '')}"
+                         f" @ {job.get('company', '')}")
+        else:
+            parts.append(job.get("title", ""))
         parts.append(job.get("summary", ""))
         for ach in job.get("achievements", []) or []:
             parts.append(ach.get("text", "") if isinstance(ach, dict) else str(ach))
@@ -74,11 +79,17 @@ def profile_comparison_text(profile: dict[str, Any]) -> str:
 
 
 def years_of_experience(profile: dict[str, Any]) -> float:
-    """Sum of work_history durations in years (rough; counts overlaps once-ish)."""
+    """Sum of work_history durations in years (rough; counts overlaps once-ish).
+
+    Entries flagged `prior_career: true` (a pre-software career) don't count:
+    this number is read as software experience by the judge and form answers.
+    """
     from datetime import date
 
     total_months = 0
     for job in profile.get("work_history", []) or []:
+        if job.get("prior_career"):
+            continue
         start = _parse_ym(job.get("start_date"))
         end_raw = job.get("end_date")
         end = date.today() if (not end_raw or str(end_raw).lower() == "present") \
